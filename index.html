@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>웹진</title>
+<style>
+:root{color-scheme:light;--ink:#1d2b3a;--soft:#687b8f;--ice:#8fb4d6;--frost:#e3eef8}
+html{background:#fff}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;color:var(--ink);font:16px/1.6 'Apple SD Gothic Neo','AppleSDGothicNeo-Regular','Apple SD Gothic Neo',sans-serif}
+header,main{width:100%;max-width:760px;margin:0 auto;box-sizing:border-box}
+header{text-align:center;padding:48px 16px 20px}
+header::before,header::after{content:'❄';display:block;color:var(--ice);font-size:22px}
+header::after{content:'· · ·';letter-spacing:6px;margin-top:6px}
+h1{margin:6px 0;font-size:30px;font-weight:700}
+h1 a{color:inherit;text-decoration:none}
+main{flex:1;padding:8px 8px 40px}
+ul{list-style:none;padding:0 12px;margin:0}
+li a{display:block;padding:20px 8px;border-bottom:1px solid var(--frost);text-align:center;font-size:19px;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+li a::before{content:'❅  ';color:var(--ice)}
+li a:hover,li a:focus-visible{background:var(--frost)}
+.back{display:block;text-align:center;color:var(--soft);text-decoration:none;padding:12px}
+canvas.page{display:block;width:100%}
+p{text-align:center;color:var(--soft)}
+#snow{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+footer svg{display:block;width:100%;height:110px}
+#snowBtn{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));font:inherit;font-size:14px;color:var(--ink);background:#fff;border:1px solid var(--ice);border-radius:20px;padding:6px 14px;cursor:pointer}
+.gate{text-align:center;padding:20px}
+.gate input,.gate button{font:inherit;padding:8px 14px;margin:4px;border:1px solid var(--ice);border-radius:8px;background:#fff;color:var(--ink)}
+</style>
+</head>
+<body>
+<header><h1><a href="#" id="brand"></a></h1></header>
+<main id="main"></main>
+<footer aria-hidden="true"><svg viewBox="0 0 800 110" preserveAspectRatio="none">
+<path d="M0 70Q180 25 400 68T800 55V110H0Z" fill="#e3eef8"/>
+<path d="M90 72l16-42 16 42zM125 78l12-32 12 32zM660 68l18-46 18 46z" fill="#8fb4d6"/>
+<path d="M0 92Q250 60 480 90T800 82V110H0Z" fill="#f2f7fc"/>
+</svg></footer>
+<canvas id="snow" aria-hidden="true"></canvas>
+<button id="snowBtn" type="button"></button>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script>
+// 여기만 바꾸세요
+const SITE_NAME = '웹진';
+// github.io 주소를 쓰면 비워 두세요. 개인 도메인이면 '아이디/저장소이름'
+const REPO = '';
+
+const CDN='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/';
+pdfjsLib.GlobalWorkerOptions.workerSrc=CDN+'build/pdf.worker.min.js';
+const main=document.getElementById('main');
+document.getElementById('brand').textContent=document.title=SITE_NAME;
+const el=(tag,text)=>{const e=document.createElement(tag);e.textContent=text||'';return e;};
+let turn=0,observer;
+
+function repo(){
+  if(REPO)return REPO;
+  const user=location.hostname.split('.')[0];
+  const first=location.pathname.split('/')[1];
+  return user+'/'+(first&&!first.includes('.')?first:location.hostname);
+}
+async function list(my){
+  main.replaceChildren(el('p','불러오는 중…'));
+  try{
+    const res=await fetch('https://api.github.com/repos/'+repo()+'/contents/pdf');
+    if(!res.ok&&res.status!==404)throw new Error();
+    const items=res.ok?(await res.json()).filter(f=>/\.pdf$/i.test(f.name)):[];
+    if(my!==turn)return;
+    if(!items.length){main.replaceChildren(el('p','아직 발행된 글이 없습니다.'));return;}
+    items.sort((a,b)=>b.name.localeCompare(a.name,'ko',{numeric:true}));
+    const ul=el('ul');
+    for(const f of items){
+      const li=el('li'),a=el('a',f.name.replace(/\.pdf$/i,''));
+      a.href='#'+encodeURIComponent(f.name);li.append(a);ul.append(li);
+    }
+    main.replaceChildren(ul);
+  }catch(e){if(my===turn)main.replaceChildren(el('p','목록을 불러오지 못했습니다. 잠시 후 새로고침해 주세요.'));}
+}
+// 원본 쪽을 이미지로 그려 이어 붙인다. 위아래·좌우 여백(쪽번호 포함)은 잘라낸다.
+const CUT={top:.06,bottom:.07,side:.04};
+async function pages(doc,box){
+  const size=v=>({w:v.width*(1-CUT.side*2),h:v.height*(1-CUT.top-CUT.bottom)});
+  const first=size((await doc.getPage(1)).getViewport({scale:1}));
+  observer=new IntersectionObserver(entries=>entries.forEach(async en=>{
+    if(!en.isIntersecting)return;
+    const c=en.target;observer.unobserve(c);
+    const page=await doc.getPage(+c.dataset.page);
+    const base=page.getViewport({scale:1});
+    const scale=c.clientWidth*Math.min(devicePixelRatio||1,2.5)/size(base).w;
+    const v=page.getViewport({scale});
+    c.width=size(v).w;c.height=size(v).h;
+    page.render({canvasContext:c.getContext('2d'),viewport:v,transform:[1,0,0,1,-v.width*CUT.side,-v.height*CUT.top]});
+  }),{rootMargin:'600px'});
+  for(let i=1;i<=doc.numPages;i++){
+    const c=el('canvas');c.className='page';c.dataset.page=i;
+    c.width=first.w;c.height=first.h;
+    box.append(c);observer.observe(c);
+  }
+}
+async function read(name,my){
+  const back=el('a','❄ 목록으로');back.href='#';back.className='back';
+  const status=el('p','불러오는 중…');
+  main.replaceChildren(back,status);
+  try{
+    const doc=await pdfjsLib.getDocument({url:'pdf/'+encodeURIComponent(name),cMapUrl:CDN+'cmaps/',cMapPacked:true,standardFontDataUrl:CDN+'standard_fonts/',isEvalSupported:false}).promise;
+    if(my!==turn)return;
+    const box=el('div');status.remove();main.append(box);
+    await pages(doc,box);
+  }catch(e){if(my===turn)status.textContent='글을 열지 못했습니다.';}
+}
+// 입장 암호: 따옴표 안만 바꾸세요
+const PASSWORD='1225';
+let entered=false;
+try{entered=sessionStorage.getItem('entered')===PASSWORD;}catch(e){}
+function gate(){
+  const box=el('form'),input=el('input'),btn=el('button','들어가기'),msg=el('p','비밀번호를 입력해 주세요.');
+  input.type='password';input.required=true;input.setAttribute('aria-label','비밀번호');
+  box.className='gate';box.append(msg,input,btn);
+  main.replaceChildren(box);
+  box.onsubmit=e=>{
+    e.preventDefault();
+    if(input.value!==PASSWORD){msg.textContent='비밀번호가 맞지 않아요.';return;}
+    entered=true;
+    try{sessionStorage.setItem('entered',PASSWORD);}catch(err){}
+    route();
+  };
+}
+function route(){
+  const my=++turn;
+  if(observer)observer.disconnect();
+  scrollTo(0,0);
+  if(!entered)return gate();
+  const name=decodeURIComponent(location.hash.slice(1));
+  name?read(name,my):list(my);
+}
+// 눈 내리기 (버튼으로 켜고 끄며, 선택은 브라우저에 기억)
+{
+  const c=document.getElementById('snow'),g=c.getContext('2d'),btn=document.getElementById('snowBtn');
+  const flakes=Array.from({length:70},()=>({x:Math.random(),y:Math.random(),r:1+Math.random()*2.5,p:Math.random()*6}));
+  const fit=()=>{c.width=innerWidth;c.height=innerHeight;};
+  addEventListener('resize',fit);fit();
+  let on=!matchMedia('(prefers-reduced-motion: reduce)').matches,frame;
+  try{const saved=localStorage.getItem('snow');if(saved)on=saved==='on';}catch(e){}
+  function fall(t){
+    g.clearRect(0,0,c.width,c.height);g.fillStyle='rgba(143,180,214,.55)';
+    for(const f of flakes){
+      f.y+=f.r*.00045;if(f.y>1){f.y=0;f.x=Math.random();}
+      g.beginPath();g.arc(f.x*c.width+Math.sin((t||0)/1400+f.p)*14,f.y*c.height,f.r,0,7);g.fill();
+    }
+    frame=requestAnimationFrame(fall);
+  }
+  function apply(){
+    cancelAnimationFrame(frame);
+    g.clearRect(0,0,c.width,c.height);
+    btn.textContent=on?'❄ 눈 끄기':'❄ 눈 켜기';
+    if(on)fall();
+  }
+  btn.onclick=()=>{on=!on;try{localStorage.setItem('snow',on?'on':'off');}catch(e){}apply();};
+  apply();
+}
+addEventListener('hashchange',route);
+route();
+</script>
+</body>
+</html>
