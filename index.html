@@ -67,7 +67,7 @@ function repo(){
   return user+'/'+(first&&!first.includes('.')?first:location.hostname);
 }
 // 메뉴: 저장소 폴더 이름과 허용 확장자
-const MENU={pdf:['글',/\.pdf$/i],image:['그림',/\.(jpe?g|png|gif|webp)$/i],video:['영상',/\.(mp4|webm|mov)$/i]};
+const MENU={pdf:['글',/\.pdf$/i],image:['그림',/\.(jpeg|png|gif|webp|pdf)$/i],video:['영상',/\.(mp4|webm|mov)$/i]};
 async function list(dir,my){
   main.replaceChildren(el('p','불러오는 중…'));
   try{
@@ -114,12 +114,12 @@ async function pages(doc,box){
     box.append(c);observer.observe(c);
   }
 }
-async function read(name,my){
-  const back=el('a','❄ 목록으로');back.href='#pdf';back.className='back';
+async function read(name,my,dir='pdf'){
+  const back=el('a','❄ 목록으로');back.href='#'+dir;back.className='back';
   const status=el('p','불러오는 중…');
   main.replaceChildren(back,status);
   try{
-    const doc=await pdfjsLib.getDocument({url:'pdf/'+encodeURIComponent(name),cMapUrl:CDN+'cmaps/',cMapPacked:true,standardFontDataUrl:CDN+'standard_fonts/',isEvalSupported:false}).promise;
+    const doc=await pdfjsLib.getDocument({url:dir+'/'+encodeURIComponent(name),cMapUrl:CDN+'cmaps/',cMapPacked:true,standardFontDataUrl:CDN+'standard_fonts/',isEvalSupported:false}).promise;
     if(my!==turn)return;
     const box=el('div');status.remove();main.append(box);
     await pages(doc,box);
@@ -153,7 +153,7 @@ function route(){
   const [head,...rest]=location.hash.slice(1).split('/');
   const dir=MENU[head]?head:'pdf',name=decodeURIComponent(rest.join('/'));
   for(const l of menu.children)l.setAttribute('aria-current',l.hash==='#'+dir?'page':'false');
-  if(!name)list(dir,my);else if(dir==='pdf')read(name,my);else media(dir,name);
+  if(!name)list(dir,my);else if(/\.pdf$/i.test(name))read(name,my,dir);else media(dir,name);
 }
 // 눈 내리기 (버튼으로 켜고 끄며, 선택은 브라우저에 기억)
 {
